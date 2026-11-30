@@ -6,7 +6,7 @@ Answers come from an n8n workflow and include the supporting contract clauses.
 
 ## Features
 
-- **Two-column layout:** contract preview on the left, chat on the right, each scrolling independently
+- **Three-zone workspace:** navigation rail, a dominant contract viewer with its own header and toolbar, and an assistant panel, each scrolling independently
 - **PDF upload:** drag and drop or browse, with zoom controls (50%–200%) and a replace/remove option
 - **Chat with your contract:** sends the uploaded PDF and your question to an n8n webhook
 - **Cited answers:** shows the answer, the contract clauses that support it, and a short reasoning note
@@ -57,6 +57,6 @@ If the contract doesn't contain the answer, `response` is "This information is n
 | File | Purpose |
 | --- | --- |
 | `index.html` | Page structure |
-| `styles.css` | Navy and orange styling |
+| `styles.css` | Design tokens and styling (three-zone workspace) |
 | `app.js` | Upload, PDF preview, zoom and webhook chat logic |
 | `config.example.js` | Template for your private `config.js` |

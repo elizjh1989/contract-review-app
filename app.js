@@ -10,20 +10,29 @@
   const $ = (id) => document.getElementById(id);
   const dropzone = $("dropzone");
   const fileInput = $("file-input");
-  const uploadLabel = $("upload-label");
   const frame = $("pdf-frame");
   const viewer = $("pdf-viewer");
   const errorEl = $("upload-error");
   const clearBtn = $("clear-btn");
-  const chip = $("file-chip");
   const toolbar = $("toolbar");
   const zoomIn = $("zoom-in");
   const zoomOut = $("zoom-out");
+  const zoomReset = $("zoom-reset");
   const zoomLabel = $("zoom-label");
   const form = $("chat-form");
   const input = $("chat-input");
   const messages = $("messages");
   const suggestions = $("suggestions");
+  const docHeader = $("doc-header");
+  const fileName = $("file-name");
+  const fileMeta = $("file-meta");
+  const docStatus = $("doc-status");
+  const aiStatus = $("ai-status");
+  const openTab = $("open-tab");
+  const frontDoor = $("front-door");
+  const chatEmpty = $("chat-empty");
+  const uploadBtn = $("upload-btn");
+  const workspace = document.querySelector(".workspace");
 
   const sendBtn = form.querySelector("button[type=submit]");
 
@@ -32,16 +41,49 @@
   let busy = false;
   let ready = false; // true once the contract has been ingested successfully
   let ingestId = 0; // identifies the latest upload so stale results are ignored
+  let ingestFailed = false; // presentation only: drives the status badges
+  let asked = false; // presentation only: suggestions disappear after the first question
   let zoom = 1;
+
+  function setBadge(el, label, kind) {
+    el.textContent = label;
+    el.className = "badge" + (kind ? " badge--" + kind : "");
+  }
+
+  // Status badges mirror the real upload / indexing / chat state.
+  function refreshStatus() {
+    if (!currentFile) {
+      setBadge(docStatus, "", "");
+      setBadge(aiStatus, "Upload a contract first", "");
+    } else if (ingestFailed) {
+      setBadge(docStatus, "Index failed", "danger");
+      setBadge(aiStatus, "Not ready", "danger");
+    } else if (!ready) {
+      setBadge(docStatus, "Indexing…", "info");
+      setBadge(aiStatus, "Indexing…", "info");
+    } else {
+      setBadge(docStatus, "Indexed", "success");
+      if (busy) setBadge(aiStatus, "Thinking…", "info");
+      else setBadge(aiStatus, "Ready", "success");
+    }
+  }
 
   function updateChatState() {
     const enabled = ready && !busy;
     input.disabled = !ready;
     sendBtn.disabled = !enabled;
+    suggestions.hidden = !ready || asked; // only offered once a contract is indexed
     suggestions.querySelectorAll("button").forEach((b) => (b.disabled = !enabled));
     input.placeholder = ready
       ? "Ask a question about the contract…"
       : "Upload a contract to start chatting";
+    refreshStatus();
+  }
+
+  // Grow the composer with its content (up to about six lines).
+  function autosize() {
+    input.style.height = "auto";
+    input.style.height = Math.min(input.scrollHeight, 144) + "px";
   }
 
   function showError(msg) {
@@ -83,12 +125,15 @@
     currentFile = file;
     viewer.src = objectUrl;
     frame.hidden = false;
-    dropzone.hidden = true;
+    frontDoor.hidden = true;
     toolbar.hidden = false;
-    chip.textContent = file.name + " · " + formatSize(file.size);
-    chip.title = file.name;
-    chip.hidden = false;
-    uploadLabel.textContent = "Replace contract";
+    docHeader.hidden = false;
+    clearBtn.hidden = false;
+    fileName.textContent = file.name;
+    fileName.title = file.name;
+    fileMeta.textContent = "PDF · " + formatSize(file.size);
+    openTab.href = objectUrl;
+    uploadBtn.title = uploadBtn.ariaLabel = "Replace contract";
     setZoom(1);
     ingest(file);
   }
@@ -97,6 +142,7 @@
   async function ingest(file) {
     const id = ++ingestId;
     ready = false;
+    ingestFailed = false;
     updateChatState();
     const status = addMessage("Indexing contract…", "notice");
     status.classList.add("indexing");
@@ -116,6 +162,7 @@
     } catch (err) {
       status.remove();
       if (id !== ingestId) return;
+      ingestFailed = true;
       const failed = err instanceof TypeError
         ? "Couldn't reach the indexing webhook. Check your connection and that the n8n workflow is listening, then upload the contract again."
         : err.message + " Please upload the contract again.";
@@ -134,13 +181,16 @@
     currentFile = null;
     ingestId++; // discard any ingestion still in flight
     ready = false;
+    ingestFailed = false;
     updateChatState();
     viewer.removeAttribute("src");
     frame.hidden = true;
-    dropzone.hidden = false;
+    frontDoor.hidden = false;
     toolbar.hidden = true;
-    chip.hidden = true;
-    uploadLabel.textContent = "Upload contract";
+    docHeader.hidden = true;
+    clearBtn.hidden = true;
+    openTab.removeAttribute("href");
+    uploadBtn.title = uploadBtn.ariaLabel = "Upload contract";
     fileInput.value = "";
   }
 
@@ -148,6 +198,27 @@
   clearBtn.addEventListener("click", clearFile);
   zoomIn.addEventListener("click", () => setZoom(zoom + ZOOM_STEP));
   zoomOut.addEventListener("click", () => setZoom(zoom - ZOOM_STEP));
+  zoomReset.addEventListener("click", () => setZoom(1));
+
+  // Keyboard access for the label-based upload controls.
+  [dropzone, uploadBtn].forEach((el) =>
+    el.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" || e.key === " ") {
+        e.preventDefault();
+        fileInput.click();
+      }
+    })
+  );
+
+  // Mobile: switch between the document and the assistant.
+  document.querySelectorAll(".switcher__btn").forEach((btn) =>
+    btn.addEventListener("click", () => {
+      workspace.dataset.view = btn.dataset.view;
+      document.querySelectorAll(".switcher__btn").forEach((b) =>
+        b.setAttribute("aria-pressed", String(b === btn))
+      );
+    })
+  );
 
   ["dragenter", "dragover"].forEach((evt) =>
     dropzone.addEventListener(evt, (e) => {
@@ -167,15 +238,27 @@
     const el = document.createElement("div");
     el.className = "msg " + who;
     el.textContent = text;
+    chatEmpty.hidden = true;
     messages.appendChild(el);
     messages.scrollTop = messages.scrollHeight;
     return el;
   }
 
-  // Assistant reply: answer, then citations and reasoning beneath it.
+  const CHEVRON =
+    '<svg class="source__chev" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>';
+
+  // Assistant reply: answer, then sources and reasoning as separate blocks.
+  // Text is always inserted with textContent (never innerHTML).
   function addAssistantReply(data) {
     const el = document.createElement("div");
     el.className = "msg bot reply";
+
+    const mark = document.createElement("span");
+    mark.className = "ai-mark";
+    mark.setAttribute("aria-hidden", "true");
+    mark.innerHTML =
+      '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l1.8 4.7L18.5 9.5l-4.7 1.8L12 16l-1.8-4.7L5.5 9.5l4.7-1.8z"/></svg>';
+    el.appendChild(mark);
 
     const answer = document.createElement("div");
     answer.className = "reply-answer";
@@ -183,32 +266,62 @@
     el.appendChild(answer);
 
     if (data.citation.length) {
-      const section = document.createElement("div");
-      section.className = "reply-section";
+      const block = document.createElement("div");
+      block.className = "reply-block";
       const label = document.createElement("div");
       label.className = "reply-label";
-      label.textContent = data.citation.length === 1 ? "Citation" : "Citations";
-      section.appendChild(label);
-      data.citation.forEach((c) => {
-        const q = document.createElement("blockquote");
-        q.className = "citation";
-        q.textContent = c;
-        section.appendChild(q);
+      label.textContent = "Sources (" + data.citation.length + ")";
+      block.appendChild(label);
+
+      data.citation.forEach((c, i) => {
+        const source = document.createElement("div");
+        source.className = "source";
+
+        const row = document.createElement("button");
+        row.type = "button";
+        row.className = "source__row";
+        const open = data.citation.length === 1; // a single source starts expanded
+        row.setAttribute("aria-expanded", String(open));
+
+        const idx = document.createElement("span");
+        idx.className = "source__idx";
+        idx.textContent = String(i + 1);
+        const preview = document.createElement("span");
+        preview.className = "source__preview";
+        preview.textContent = c;
+        row.append(idx, preview);
+        row.insertAdjacentHTML("beforeend", CHEVRON);
+
+        const body = document.createElement("div");
+        body.className = "source__body";
+        body.textContent = c;
+        body.hidden = !open;
+
+        row.addEventListener("click", () => {
+          const next = row.getAttribute("aria-expanded") !== "true";
+          row.setAttribute("aria-expanded", String(next));
+          body.hidden = !next;
+        });
+
+        source.append(row, body);
+        block.appendChild(source);
       });
-      el.appendChild(section);
+      el.appendChild(block);
     }
 
     if (data.reasoning) {
-      const section = document.createElement("div");
-      section.className = "reply-section";
-      const label = document.createElement("div");
-      label.className = "reply-label";
-      label.textContent = "Reasoning";
+      const block = document.createElement("div");
+      block.className = "reply-block";
+      const details = document.createElement("details");
+      details.className = "reasoning";
+      const summary = document.createElement("summary");
+      summary.textContent = "Show model reasoning";
       const p = document.createElement("div");
-      p.className = "reply-reasoning";
+      p.className = "reasoning__text";
       p.textContent = data.reasoning;
-      section.append(label, p);
-      el.appendChild(section);
+      details.append(summary, p);
+      block.appendChild(details);
+      el.appendChild(block);
     }
 
     messages.appendChild(el);
@@ -250,11 +363,12 @@
     return normalise(payload);
   }
 
-  async function send(text) {
+  async function send(text, isRetry) {
     if (busy || !ready) return;
     busy = true;
     updateChatState();
-    addMessage(text, "user");
+    if (!isRetry) addMessage(text, "user");
+    asked = true;
     suggestions.hidden = true;
 
     const typing = document.createElement("div");
@@ -273,7 +387,17 @@
       const failed = err instanceof TypeError
         ? "Couldn't reach the webhook. Check your connection and that the n8n workflow is listening, then try again."
         : err.message;
-      addMessage(failed, "error");
+      const errEl = addMessage(failed, "error");
+      const retry = document.createElement("button");
+      retry.type = "button";
+      retry.className = "retry";
+      retry.textContent = "Retry";
+      retry.addEventListener("click", () => {
+        if (busy) return;
+        errEl.remove();
+        send(text, true); // same message, same request path
+      });
+      errEl.append(document.createElement("br"), retry);
     } finally {
       busy = false;
       updateChatState();
@@ -286,8 +410,18 @@
     const text = input.value.trim();
     if (!text || !ready) return;
     input.value = "";
+    autosize();
     send(text);
   });
+
+  // Enter sends, Shift+Enter inserts a new line.
+  input.addEventListener("keydown", (e) => {
+    if (e.key === "Enter" && !e.shiftKey && !e.isComposing) {
+      e.preventDefault();
+      form.requestSubmit();
+    }
+  });
+  input.addEventListener("input", autosize);
 
   suggestions.addEventListener("click", (e) => {
     const btn = e.target.closest(".suggestion");
