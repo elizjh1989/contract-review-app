@@ -15,11 +15,12 @@ Answers come from an n8n workflow and include the supporting contract clauses.
 ## Run it locally
 
 1. Clone or download this repository.
-2. Copy `config.example.js` to `config.js` and replace the placeholder with your own n8n webhook URL:
+2. Copy `config.example.js` to `config.js` and replace the placeholders with your own n8n webhook URLs:
 
    ```js
    window.APP_CONFIG = {
-     WEBHOOK_URL: "https://your-instance.app.n8n.cloud/webhook/your-unique-id",
+     INGEST_WEBHOOK_URL: "https://your-instance.app.n8n.cloud/webhook/your-ingest-id",
+     CHAT_WEBHOOK_URL: "https://your-instance.app.n8n.cloud/webhook/your-chat-id",
    };
    ```
 
@@ -29,11 +30,17 @@ Answers come from an n8n workflow and include the supporting contract clauses.
 
 ## n8n webhook requirements
 
-The webhook node must:
+The app uses two webhooks, and both must allow cross-origin requests (**Allowed Origins (CORS)** set to `*`, or your site's address).
 
-- accept **POST** requests with multipart form data: the PDF in a field named `file` and the question in `message`
-- allow cross-origin requests (**Allowed Origins (CORS)** set to `*`, or your site's address)
-- respond (via a Respond to Webhook node) with JSON only, in exactly this shape:
+**Ingestion webhook** (called once, right after a PDF is uploaded)
+
+- accepts a **POST** with the PDF as binary form-data in a field named `data`
+- replies with a success status once the contract is indexed. The chat stays disabled until it does. The store holds one contract at a time and is rewritten on every upload.
+
+**Chat webhook** (called on every message)
+
+- accepts a **POST** with multipart form data containing only the question in a field named `message`
+- responds (via a Respond to Webhook node) with JSON only, in exactly this shape:
 
   ```json
   {

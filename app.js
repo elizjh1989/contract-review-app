@@ -1,6 +1,8 @@
 (function () {
-  // The webhook URL lives in config.js (not committed to git).
-  const WEBHOOK_URL = (window.APP_CONFIG && window.APP_CONFIG.WEBHOOK_URL) || "";
+  // Webhook URLs live in config.js (not committed to git).
+  const CONFIG = window.APP_CONFIG || {};
+  const INGEST_URL = CONFIG.INGEST_WEBHOOK_URL || ""; // takes the PDF once, after upload
+  const CHAT_URL = CONFIG.CHAT_WEBHOOK_URL || ""; // takes just the message, per turn
   const ZOOM_MIN = 0.5;
   const ZOOM_MAX = 2;
   const ZOOM_STEP = 0.25;
@@ -28,7 +30,19 @@
   let objectUrl = null;
   let currentFile = null;
   let busy = false;
+  let ready = false; // true once the contract has been ingested successfully
+  let ingestId = 0; // identifies the latest upload so stale results are ignored
   let zoom = 1;
+
+  function updateChatState() {
+    const enabled = ready && !busy;
+    input.disabled = !ready;
+    sendBtn.disabled = !enabled;
+    suggestions.querySelectorAll("button").forEach((b) => (b.disabled = !enabled));
+    input.placeholder = ready
+      ? "Ask a question about the contract…"
+      : "Upload a contract to start chatting";
+  }
 
   function showError(msg) {
     errorEl.textContent = msg;
@@ -76,13 +90,51 @@
     chip.hidden = false;
     uploadLabel.textContent = "Replace contract";
     setZoom(1);
-    addMessage("Loaded " + file.name, "notice");
+    ingest(file);
+  }
+
+  // Send the PDF once to the ingestion webhook (binary form-data, field "data").
+  async function ingest(file) {
+    const id = ++ingestId;
+    ready = false;
+    updateChatState();
+    const status = addMessage("Indexing contract…", "notice");
+    status.classList.add("indexing");
+
+    try {
+      if (!INGEST_URL) {
+        throw new Error("No ingestion webhook URL set. Copy config.example.js to config.js and add your URLs.");
+      }
+      const body = new FormData();
+      body.append("data", file, file.name);
+      const res = await fetch(INGEST_URL, { method: "POST", body });
+      if (!res.ok) throw new Error("Indexing failed (HTTP " + res.status + ").");
+      if (id !== ingestId) return status.remove(); // a newer upload replaced this one
+      status.classList.remove("indexing");
+      status.textContent = "Contract indexed — ask a question";
+      ready = true;
+    } catch (err) {
+      status.remove();
+      if (id !== ingestId) return;
+      const failed = err instanceof TypeError
+        ? "Couldn't reach the indexing webhook. Check your connection and that the n8n workflow is listening, then upload the contract again."
+        : err.message + " Please upload the contract again.";
+      addMessage(failed, "error");
+    } finally {
+      if (id === ingestId) {
+        updateChatState();
+        if (ready) input.focus();
+      }
+    }
   }
 
   function clearFile() {
     if (objectUrl) URL.revokeObjectURL(objectUrl);
     objectUrl = null;
     currentFile = null;
+    ingestId++; // discard any ingestion still in flight
+    ready = false;
+    updateChatState();
     viewer.removeAttribute("src");
     frame.hidden = true;
     dropzone.hidden = false;
@@ -178,15 +230,15 @@
     };
   }
 
-  async function askWebhook(file, message) {
-    if (!WEBHOOK_URL) {
-      throw new Error("No webhook URL set. Copy config.example.js to config.js and add your URL.");
+  // Chat turns send only the message; the contract was indexed at upload time.
+  async function askWebhook(message) {
+    if (!CHAT_URL) {
+      throw new Error("No chat webhook URL set. Copy config.example.js to config.js and add your URLs.");
     }
     const body = new FormData();
-    body.append("file", file, file.name);
     body.append("message", message);
 
-    const res = await fetch(WEBHOOK_URL, { method: "POST", body });
+    const res = await fetch(CHAT_URL, { method: "POST", body });
     if (!res.ok) throw new Error("The webhook returned an error (HTTP " + res.status + ").");
     const text = await res.text();
     let payload;
@@ -199,13 +251,9 @@
   }
 
   async function send(text) {
-    if (busy) return;
-    if (!currentFile) {
-      addMessage("Please upload a contract first, then ask your question.", "notice");
-      return;
-    }
+    if (busy || !ready) return;
     busy = true;
-    sendBtn.disabled = true;
+    updateChatState();
     addMessage(text, "user");
     suggestions.hidden = true;
 
@@ -217,7 +265,7 @@
     messages.scrollTop = messages.scrollHeight;
 
     try {
-      const data = await askWebhook(currentFile, text);
+      const data = await askWebhook(text);
       typing.remove();
       addAssistantReply(data);
     } catch (err) {
@@ -228,19 +276,15 @@
       addMessage(failed, "error");
     } finally {
       busy = false;
-      sendBtn.disabled = false;
-      input.focus();
+      updateChatState();
+      if (ready) input.focus();
     }
   }
 
   form.addEventListener("submit", (e) => {
     e.preventDefault();
     const text = input.value.trim();
-    if (!text) return;
-    if (!currentFile) {
-      addMessage("Please upload a contract first, then ask your question.", "notice");
-      return;
-    }
+    if (!text || !ready) return;
     input.value = "";
     send(text);
   });
@@ -249,4 +293,6 @@
     const btn = e.target.closest(".suggestion");
     if (btn) send(btn.textContent);
   });
+
+  updateChatState(); // chat starts disabled until a contract is indexed
 })();
