@@ -1,16 +1,17 @@
 # Contract Review App
 
-A simple contract review prototype built with plain HTML, CSS and JavaScript (no frameworks, no build step).
-Upload a PDF contract, read it on the left, and ask questions about it in the chat on the right.
-Answers come from an n8n workflow and include the supporting contract clauses.
+A contract review web app built with plain HTML, CSS and JavaScript (no frameworks, no build step).
+Upload a PDF contract, read it in the viewer, and ask questions about it in the assistant panel.
+Answers come from an n8n agentic RAG workflow and show the contract clauses they rely on.
 
 ## Features
 
-- **Three-zone workspace:** navigation rail, a dominant contract viewer with its own header and toolbar, and an assistant panel, each scrolling independently
-- **PDF upload:** drag and drop or browse, with zoom controls (50%–200%) and a replace/remove option
-- **Chat with your contract:** sends the uploaded PDF and your question to an n8n webhook
-- **Cited answers:** shows the answer, the contract clauses that support it, and a short reasoning note
-- **Suggested questions** to get started, a typing indicator, and clear error messages
+- **Three-zone workspace:** a navigation rail, a contract viewer that takes most of the width, and an assistant panel. The viewer and the chat scroll independently.
+- **Contract viewer:** file header with name, size and a live status badge (Indexing, Indexed or Index failed), a toolbar with zoom (50%–200%), Reset and Open in new tab, and the PDF shown as a sheet on a desk.
+- **Upload flow:** drag and drop or browse. The PDF is sent once to an ingestion webhook and the chat stays disabled until indexing succeeds. Replace or remove the contract from the rail.
+- **Structured answers:** each reply shows the answer, then expandable **Sources** rows (numbered, with the exact clause text), then a collapsed **Show model reasoning** section. Sources and reasoning appear only when the response includes them.
+- **Chat details:** suggested questions once a contract is indexed, a typing indicator, Enter to send and Shift+Enter for a new line, and a Retry button when a request fails.
+- **Responsive:** side by side on desktop and tablet, and a Document / Assistant switcher on phones.
 
 ## Run it locally
 
@@ -24,9 +25,9 @@ Answers come from an n8n workflow and include the supporting contract clauses.
    };
    ```
 
-   `config.js` is listed in `.gitignore`, so your URL is never committed.
+   `config.js` is listed in `.gitignore`, so your URLs are never committed. Use the production URLs (`/webhook/`) with the workflow published, or the test URLs (`/webhook-test/`) after clicking **Execute workflow** in n8n for each request.
 3. Open `index.html` in a browser (Chrome or Edge recommended for the built-in PDF viewer).
-4. Upload a contract PDF, type a question and click **Send**.
+4. Upload a contract PDF, wait for "Contract indexed", then ask a question.
 
 ## n8n webhook requirements
 
@@ -40,7 +41,8 @@ The app uses two webhooks, and both must allow cross-origin requests (**Allowed 
 **Chat webhook** (called on every message)
 
 - accepts a **POST** with multipart form data containing only the question in a field named `message`
-- responds (via a Respond to Webhook node) with JSON only, in exactly this shape:
+- reads the question as `body.message` inside the workflow (for example `{{ $json.body.message }}`), not `chatInput`
+- responds (via a Respond to Webhook node, with a `Content-Type: application/json` header) with JSON only, in exactly this shape:
 
   ```json
   {
@@ -52,11 +54,15 @@ The app uses two webhooks, and both must allow cross-origin requests (**Allowed 
 
 If the contract doesn't contain the answer, `response` is "This information is not mentioned in the contract.", `citation` is `[]` and `reasoning` is `""`.
 
+## Design
+
+The interface follows a token-based design system: a deep blue navigation rail, a blue brand colour for actions, an orange accent used only for citation markers, Inter type, a 4px spacing grid, and 4/6/8/12px corner radii. The PDF sits in the browser's built-in viewer, so page thumbnails and page-number navigation are not available, and citations are not clickable because the workflow does not return page numbers.
+
 ## Files
 
 | File | Purpose |
 | --- | --- |
 | `index.html` | Page structure |
-| `styles.css` | Design tokens and styling (three-zone workspace) |
-| `app.js` | Upload, PDF preview, zoom and webhook chat logic |
+| `styles.css` | Design tokens and styling for the three-zone workspace |
+| `app.js` | Upload, indexing, PDF preview, zoom, and webhook chat logic |
 | `config.example.js` | Template for your private `config.js` |
