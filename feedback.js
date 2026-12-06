@@ -1,13 +1,12 @@
 (function () {
   // Feedback form: validates, then inserts into the Supabase `feedback` table.
-  // Preview the error state with ?simulate=feedback
   async function submitFeedback(p) {
     await window.SB.insert("feedback", {
       rating: p.rating,
       feedback: p.comment,
       name: p.name,
       email: p.email,
-    }, "feedback");
+    });
   }
 
   const $ = (id) => document.getElementById(id);
@@ -42,19 +41,18 @@
     const text = comment.value.trim();
     const mail = email.value.trim();
     setError("fb-rating-error", ratingGroup, rating ? "" : "Choose a rating from 1 to 5.");
-    setError("fb-comment-error", comment, text ? "" : "Enter your feedback.");
+    const tooLong = text.length > 2000;
+    setError("fb-comment-error", comment, !text ? "Enter your feedback." : tooLong ? "Feedback must be 2,000 characters or fewer." : "");
     setError("fb-email-error", email, !mail || EMAIL_RE.test(mail) ? "" : "Enter a valid email address.");
     const firstBad = !rating ? form.querySelector("input[name=rating]")
-      : !text ? comment
+      : !text || tooLong ? comment
       : mail && !EMAIL_RE.test(mail) ? email : null;
     if (firstBad) {
       firstBad.focus();
       return null;
     }
-    const n = rating ? Number(rating.value) : NaN;
-    if (!Number.isInteger(n) || n < 1 || n > 5 || text.length > 2000) return null;
     return {
-      rating: n,
+      rating: Number(rating.value),
       comment: text,
       name: $("fb-name").value.trim() || null,
       email: mail || null,
@@ -117,8 +115,9 @@
       await submitFeedback(payload);
       form.hidden = true;
       success.hidden = false;
-      $("fb-done").focus();
+      $("fb-success-title").focus(); // announces the confirmation
     } catch (err) {
+      console.warn("Feedback not sent:", err);
       errorBox.textContent = "We couldn't send your feedback. Check your connection and try again.";
       errorBox.hidden = false;
     } finally {

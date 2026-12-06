@@ -1,6 +1,7 @@
 (function () {
   // Chat history panel: contracts list -> one contract's conversation.
-  // Reads from Supabase `chat_messages` (anon key, SELECT policy only).
+  // Reads the signed-in visitor's own rows from Supabase `chat_messages` (row-level
+  // security limits what comes back; see supabase/security.sql).
   const $ = (id) => document.getElementById(id);
   const dialog = $("history-dialog");
   const title = $("hist-title");
@@ -35,20 +36,29 @@
     backBtn.hidden = true;
     show("loading");
     try {
-      // Newest rows first; only the two columns needed. Grouped client-side.
-      const rows = await window.SB.select(
-        "chat_messages", "select=contract_name,created_at&order=created_at.desc&limit=1000", "history");
+      // Preferred: the `chat_contracts` view groups in the database, so counts are exact.
+      // Fallback (view not created yet): group the latest 1000 rows here.
+      let groups;
+      try {
+        const rows = await window.SB.select(
+          "chat_contracts", "select=contract_name,count,last&order=last.desc&limit=500");
+        groups = rows.map((r) => ({ name: r.contract_name, count: Number(r.count), last: r.last }));
+      } catch (_) {
+        const rows = await window.SB.select(
+          "chat_messages", "select=contract_name,created_at&order=created_at.desc&limit=1000");
+        const map = new Map();
+        rows.forEach((r) => {
+          const g = map.get(r.contract_name);
+          if (g) g.count++;
+          else map.set(r.contract_name, { name: r.contract_name, count: 1, last: r.created_at });
+        });
+        groups = [...map.values()];
+      }
       if (my !== token) return;
-      const groups = new Map();
-      rows.forEach((r) => {
-        const g = groups.get(r.contract_name);
-        if (g) g.count++;
-        else groups.set(r.contract_name, { name: r.contract_name, count: 1, last: r.created_at });
-      });
-      if (!groups.size) return show("empty");
+      if (!groups.length) return show("empty");
       const list = views.list;
       list.replaceChildren();
-      [...groups.values()].forEach((g) => { // already ordered by most recent activity
+      groups.forEach((g) => { // ordered by most recent activity
         const li = document.createElement("li");
         const btn = document.createElement("button");
         btn.type = "button";
@@ -81,10 +91,9 @@
       const rows = await window.SB.select(
         "chat_messages",
         "select=question,response,citation,reasoning,created_at&contract_name=eq." +
-          encodeURIComponent(name) + "&order=created_at.desc&limit=200",
-        "history");
+          encodeURIComponent(name) + "&order=created_at.desc&limit=200");
       if (my !== token) return;
-      if (!rows.length) return show("empty");
+      if (!Array.isArray(rows) || !rows.length) return show("empty");
       rows.reverse();
       views.convo.replaceChildren();
       window.ContractChat.renderRows(rows, views.convo);

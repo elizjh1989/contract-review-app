@@ -33,7 +33,9 @@ Answers come from an n8n agentic RAG workflow and show the contract clauses they
 
 ## Supabase (feedback and chat history)
 
-Tables `feedback` (insert-only for anon) and `chat_messages` (insert + select for anon) with RLS enabled. Each question/answer is saved silently after it is shown; the **Chat history** button in the rail lists saved contracts (grouped by name, newest first) and reopens their conversations, and a contract's earlier messages are restored when you upload a file with the same name. The history list reads the latest 1,000 rows, so counts are capped at that. To test failure paths add `?simulate=feedback`, `?simulate=save` or `?simulate=history` to the page URL.
+Tables `feedback` (insert-only) and `chat_messages` with RLS enabled. Each browser signs in as an anonymous Supabase user, and `supabase/security.sql` makes every visitor see only their own chat history. **Run that file once** and turn on *Allow anonymous sign-ins* (Authentication → Sign In / Providers) first. Until then the app falls back to the plain anon key and the old open policies.
+
+Each question/answer is saved silently after it is shown. The **Chat history** button lists saved contracts (newest first, exact counts from the `chat_contracts` view) and reopens their conversations. A contract's earlier messages are restored when you upload a file with the same name.
 
 ## n8n webhook requirements
 
@@ -41,12 +43,12 @@ The app uses two webhooks, and both must allow cross-origin requests (**Allowed 
 
 **Ingestion webhook** (called once, right after a PDF is uploaded)
 
-- accepts a **POST** with the PDF as binary form-data in a field named `data`
+- accepts a **POST** with the PDF as binary form-data in a field named `data`, plus a `document_id` field (a SHA-256 fingerprint of the PDF). Use it to namespace the vector store so two users or tabs never see each other's contract
 - replies with a success status once the contract is indexed. The chat stays disabled until it does. The store holds one contract at a time and is rewritten on every upload.
 
 **Chat webhook** (called on every message)
 
-- accepts a **POST** with multipart form data containing only the question in a field named `message`
+- accepts a **POST** with multipart form data containing the question in `message` and the same `document_id` used at ingestion. Filter retrieval by it
 - reads the question as `body.message` inside the workflow (for example `{{ $json.body.message }}`), not `chatInput`
 - responds (via a Respond to Webhook node, with a `Content-Type: application/json` header) with JSON only, in exactly this shape:
 
@@ -71,7 +73,8 @@ The interface follows a token-based design system: a deep blue navigation rail, 
 | `index.html` | Page structure |
 | `styles.css` | Design tokens and styling for the three-zone workspace |
 | `app.js` | Upload, indexing, PDF preview, zoom, and webhook chat logic |
-| `supabase.js` | Minimal Supabase REST client (anon key only) |
+| `supabase.js` | Minimal Supabase REST client (anonymous sign-in, 15 s timeout) |
+| `supabase/security.sql` | One-time database migration: per-visitor history, size limits |
 | `feedback.js` | Feedback dialog, validation and submit |
 | `history.js` | Chat history panel |
 | `config.example.js` | Template for your private `config.js` |

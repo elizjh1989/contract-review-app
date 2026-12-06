@@ -1,19 +1,77 @@
-// Minimal Supabase REST client (PostgREST) using only the anon key from
-// config.js. No library, no build step. Exposes window.SB.
+// Minimal Supabase REST client (PostgREST). No library, no build step.
+// Exposes window.SB.
+//
+// Each browser signs in as an anonymous Supabase user (no email, no password) so
+// the database can give every visitor access to only their own chat history
+// (see supabase/security.sql). If anonymous sign-ins are not enabled on the
+// project, it falls back to the plain anon key and works as before.
 (function () {
   const CONFIG = window.APP_CONFIG || {};
   const URL_BASE = (CONFIG.SUPABASE_URL || "").replace(/\/+$/, "");
   const KEY = CONFIG.SUPABASE_ANON_KEY || "";
+  const TIMEOUT_MS = 15000;
+  const SESSION_KEY = "contractReview.session";
 
-  // Debug hook for testing failure paths: ?simulate=feedback,save,history
-  const simulate = (new URLSearchParams(location.search).get("simulate") || "").split(",");
+  function readSession() {
+    try { return JSON.parse(localStorage.getItem(SESSION_KEY)); } catch (_) { return null; }
+  }
+  function writeSession(s) {
+    try { localStorage.setItem(SESSION_KEY, JSON.stringify(s)); } catch (_) { /* storage blocked */ }
+  }
 
-  async function request(path, options, simulateKey) {
-    if (simulate.includes(simulateKey)) throw new Error("Simulated " + simulateKey + " failure");
+  async function authCall(path, body) {
+    const res = await fetch(URL_BASE + "/auth/v1/" + path, {
+      method: "POST",
+      headers: { apikey: KEY, "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+      signal: AbortSignal.timeout(TIMEOUT_MS),
+    });
+    if (!res.ok) throw new Error("Auth failed (HTTP " + res.status + ")");
+    return res.json();
+  }
+
+  let anonDisabled = false; // set once a sign-up fails so we don't retry on every request
+  let pending = null; // de-duplicates simultaneous sign-ins
+
+  async function freshSession(old) {
+    let s;
+    try {
+      s = old && old.refresh_token
+        ? await authCall("token?grant_type=refresh_token", { refresh_token: old.refresh_token })
+        : await authCall("signup", {});
+    } catch (_) {
+      s = await authCall("signup", {}); // refresh token no longer valid: start a new anonymous user
+    }
+    const session = {
+      access_token: s.access_token,
+      refresh_token: s.refresh_token,
+      expires_at: s.expires_at || Math.floor(Date.now() / 1000) + (s.expires_in || 3600),
+    };
+    writeSession(session);
+    return session;
+  }
+
+  async function getToken() {
+    if (anonDisabled) return KEY;
+    const s = readSession();
+    if (s && s.access_token && s.expires_at - 60 > Date.now() / 1000) return s.access_token;
+    try {
+      pending = pending || freshSession(s).finally(() => (pending = null));
+      return (await pending).access_token;
+    } catch (err) {
+      console.warn("Anonymous sign-in unavailable, using the anon key:", err);
+      anonDisabled = true;
+      return KEY;
+    }
+  }
+
+  async function request(path, options) {
     if (!URL_BASE || !KEY) throw new Error("Supabase is not configured (see config.example.js).");
+    const token = await getToken();
     const res = await fetch(URL_BASE + "/rest/v1/" + path, {
       ...options,
-      headers: { apikey: KEY, Authorization: "Bearer " + KEY, "Content-Type": "application/json", ...(options.headers || {}) },
+      signal: AbortSignal.timeout(TIMEOUT_MS),
+      headers: { apikey: KEY, Authorization: "Bearer " + token, "Content-Type": "application/json", ...(options.headers || {}) },
     });
     if (!res.ok) throw new Error("Supabase request failed (HTTP " + res.status + ")");
     return res;
@@ -21,12 +79,12 @@
 
   window.SB = {
     // Insert one row; nothing is read back (return=minimal).
-    async insert(table, row, simulateKey) {
-      await request(table, { method: "POST", headers: { Prefer: "return=minimal" }, body: JSON.stringify(row) }, simulateKey);
+    async insert(table, row) {
+      await request(table, { method: "POST", headers: { Prefer: "return=minimal" }, body: JSON.stringify(row) });
     },
     // GET with a PostgREST query string, e.g. "select=a,b&order=created_at.desc&limit=10".
-    async select(table, query, simulateKey) {
-      const res = await request(table + "?" + query, { method: "GET" }, simulateKey);
+    async select(table, query) {
+      const res = await request(table + "?" + query, { method: "GET" });
       return res.json();
     },
   };

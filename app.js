@@ -6,6 +6,9 @@
   const ZOOM_MIN = 0.5;
   const ZOOM_MAX = 2;
   const ZOOM_STEP = 0.25;
+  const MAX_FILE_BYTES = 25 * 1024 * 1024; // reject very large PDFs before uploading
+  const INGEST_TIMEOUT_MS = 180000; // indexing a long contract can take a while
+  const CHAT_TIMEOUT_MS = 90000;
 
   const $ = (id) => document.getElementById(id);
   const dropzone = $("dropzone");
@@ -44,6 +47,7 @@
   let ingestFailed = false; // presentation only: drives the status badges
   let asked = false; // presentation only: suggestions disappear after the first question
   let zoom = 1;
+  let docId = ""; // fingerprint of the current PDF, sent with every webhook call
 
   function setBadge(el, label, kind) {
     el.textContent = label;
@@ -112,6 +116,16 @@
     applyZoom();
   }
 
+  // Remove the previous conversation (live messages and restored history).
+  // Declared with `let` below; safe because it only runs after startup.
+  function resetChat() {
+    messages.querySelectorAll(".msg, .history-block").forEach((el) => el.remove());
+    chatEmpty.hidden = false;
+    historyBlock = null;
+    historyFor = null;
+    asked = false;
+  }
+
   function loadFile(file) {
     if (!file) return;
     const isPdf = file.type === "application/pdf" || /\.pdf$/i.test(file.name);
@@ -119,7 +133,12 @@
       showError("Please upload a PDF file.");
       return;
     }
+    if (file.size > MAX_FILE_BYTES) {
+      showError("That PDF is too large (" + formatSize(file.size) + "). The limit is " + formatSize(MAX_FILE_BYTES) + ".");
+      return;
+    }
     showError("");
+    resetChat(); // a new contract starts a fresh conversation
     if (objectUrl) URL.revokeObjectURL(objectUrl);
     objectUrl = URL.createObjectURL(file);
     currentFile = file;
@@ -139,6 +158,22 @@
     ingest(file);
   }
 
+  // Content hash of the PDF: the same contract always gets the same id, and
+  // different contracts never share one, even if the file names match.
+  async function fingerprint(file) {
+    try {
+      const hash = await crypto.subtle.digest("SHA-256", await file.arrayBuffer());
+      return Array.from(new Uint8Array(hash), (b) => b.toString(16).padStart(2, "0")).join("");
+    } catch (_) {
+      return crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) + Math.random();
+    }
+  }
+
+  // True when a fetch failed because our own timeout fired.
+  function isTimeout(err) {
+    return err && (err.name === "TimeoutError" || err.name === "AbortError");
+  }
+
   // Send the PDF once to the ingestion webhook (binary form-data, field "data").
   async function ingest(file) {
     const id = ++ingestId;
@@ -152,9 +187,13 @@
       if (!INGEST_URL) {
         throw new Error("No ingestion webhook URL set. Copy config.example.js to config.js and add your URLs.");
       }
+      const myDoc = await fingerprint(file);
+      if (id !== ingestId) return status.remove();
+      docId = myDoc;
       const body = new FormData();
       body.append("data", file, file.name);
-      const res = await fetch(INGEST_URL, { method: "POST", body });
+      body.append("document_id", myDoc);
+      const res = await fetch(INGEST_URL, { method: "POST", body, signal: AbortSignal.timeout(INGEST_TIMEOUT_MS) });
       if (!res.ok) throw new Error("Indexing failed (HTTP " + res.status + ").");
       if (id !== ingestId) return status.remove(); // a newer upload replaced this one
       status.classList.remove("indexing");
@@ -164,7 +203,9 @@
       status.remove();
       if (id !== ingestId) return;
       ingestFailed = true;
-      const failed = err instanceof TypeError
+      const failed = isTimeout(err)
+        ? "Indexing took too long and was stopped. Please upload the contract again."
+        : err instanceof TypeError
         ? "Couldn't reach the indexing webhook. Check your connection and that the n8n workflow is listening, then upload the contract again."
         : err.message + " Please upload the contract again.";
       addMessage(failed, "error");
@@ -180,6 +221,8 @@
     if (objectUrl) URL.revokeObjectURL(objectUrl);
     objectUrl = null;
     currentFile = null;
+    docId = "";
+    resetChat();
     ingestId++; // discard any ingestion still in flight
     ready = false;
     ingestFailed = false;
@@ -349,7 +392,7 @@
           response: data.response,
           citation: data.citation.length ? data.citation : null,
           reasoning: data.reasoning || null,
-        }, "save")
+        })
       ).catch((err) => console.warn("Chat history not saved:", err));
     } catch (err) {
       console.warn("Chat history not saved:", err);
@@ -358,10 +401,15 @@
 
   // Render rows from `chat_messages` as live-looking question/answer pairs.
   function renderRows(rows, container) {
-    rows.forEach((r) => {
+    (Array.isArray(rows) ? rows : []).forEach((r) => {
+      if (!r || typeof r.question !== "string" || typeof r.response !== "string") return; // skip malformed rows
       addMessage(r.question, "user", container);
       addAssistantReply(
-        { response: r.response, citation: r.citation || [], reasoning: r.reasoning || "" },
+        {
+          response: r.response,
+          citation: Array.isArray(r.citation) ? r.citation.filter((c) => typeof c === "string") : [],
+          reasoning: typeof r.reasoning === "string" ? r.reasoning : "",
+        },
         container
       );
     });
@@ -382,10 +430,9 @@
       const rows = await window.SB.select(
         "chat_messages",
         "select=question,response,citation,reasoning,created_at&contract_name=eq." +
-          encodeURIComponent(name) + "&order=created_at.desc&limit=200",
-        "history"
+          encodeURIComponent(name) + "&order=created_at.desc&limit=200"
       );
-      if (block !== historyBlock || !rows.length) return block.remove();
+      if (block !== historyBlock || !Array.isArray(rows) || !rows.length) return block.remove();
       chatEmpty.hidden = true;
       rows.reverse();
       addMessage("Earlier conversation about this contract", "notice", block);
@@ -423,8 +470,9 @@
     }
     const body = new FormData();
     body.append("message", message);
+    body.append("document_id", docId);
 
-    const res = await fetch(CHAT_URL, { method: "POST", body });
+    const res = await fetch(CHAT_URL, { method: "POST", body, signal: AbortSignal.timeout(CHAT_TIMEOUT_MS) });
     if (!res.ok) throw new Error("The webhook returned an error (HTTP " + res.status + ").");
     const text = await res.text();
     let payload;
@@ -446,6 +494,7 @@
 
     const typing = document.createElement("div");
     typing.className = "msg bot typing";
+    typing.setAttribute("role", "status");
     typing.setAttribute("aria-label", "Assistant is typing");
     typing.innerHTML = "<span></span><span></span><span></span>";
     messages.appendChild(typing);
@@ -459,7 +508,9 @@
       saveChat(name, text, data); // after display; failures are silent
     } catch (err) {
       typing.remove();
-      const failed = err instanceof TypeError
+      const failed = isTimeout(err)
+        ? "The assistant took too long to answer. Please try again."
+        : err instanceof TypeError
         ? "Couldn't reach the webhook. Check your connection and that the n8n workflow is listening, then try again."
         : err.message;
       const errEl = addMessage(failed, "error");
