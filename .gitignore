@@ -1,5 +1,7 @@
 # Private settings (webhook URL)
 config.js
+.env
+.env.*
 
 # OS / editor files
 .DS_Store
