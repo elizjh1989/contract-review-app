@@ -23,6 +23,12 @@
         <button id="clear-btn" class="rail-btn" type="button" title="Remove contract" aria-label="Remove contract" hidden>
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="m6 6 1 14h10l1-14"/></svg>
         </button>
+        <button id="history-btn" class="rail-btn" type="button" title="Chat history" aria-label="Chat history" aria-haspopup="dialog">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7"/><path d="M3 4v5h5"/><path d="M12 7v5l3 2"/></svg>
+        </button>
+        <button id="feedback-btn" class="rail-btn" type="button" title="Send feedback" aria-label="Send feedback" aria-haspopup="dialog">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z"/><path d="M8.5 11h7"/><path d="M8.5 14h4"/></svg>
+        </button>
       </div>
       <input id="file-input" type="file" accept="application/pdf,.pdf" hidden>
     </nav>
@@ -153,7 +159,106 @@
     </main>
   </div>
 
+  <!-- Feedback dialog (frontend only; submit is mocked in feedback.js) -->
+  <dialog id="feedback-dialog" class="modal" aria-labelledby="fb-title">
+    <div class="modal__panel">
+      <header class="modal__header">
+        <h2 id="fb-title" class="modal__title">Send feedback</h2>
+        <button type="button" class="tool-btn modal__close" id="fb-close" aria-label="Close feedback" title="Close">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12"/><path d="M18 6 6 18"/></svg>
+        </button>
+      </header>
+
+      <form id="fb-form" class="modal__body" novalidate>
+        <p class="field__hint">Tell us how Contract Review is working for you. Fields marked * are required.</p>
+
+        <fieldset class="field" id="fb-rating-field">
+          <legend class="field__label">Rating <span aria-hidden="true">*</span></legend>
+          <div class="rating" role="radiogroup" aria-label="Rating from 1 to 5" aria-describedby="fb-rating-error">
+            <label class="rating__opt"><input type="radio" name="rating" value="1"><span>1</span></label>
+            <label class="rating__opt"><input type="radio" name="rating" value="2"><span>2</span></label>
+            <label class="rating__opt"><input type="radio" name="rating" value="3"><span>3</span></label>
+            <label class="rating__opt"><input type="radio" name="rating" value="4"><span>4</span></label>
+            <label class="rating__opt"><input type="radio" name="rating" value="5"><span>5</span></label>
+          </div>
+          <div class="rating__scale" aria-hidden="true"><span>Poor</span><span>Excellent</span></div>
+          <p class="field__error" id="fb-rating-error" hidden></p>
+        </fieldset>
+
+        <div class="field">
+          <label class="field__label" for="fb-comment">Feedback <span aria-hidden="true">*</span></label>
+          <textarea id="fb-comment" name="comment" class="input" rows="4" maxlength="2000" placeholder="What worked well, and what could be better?" aria-describedby="fb-comment-error" required></textarea>
+          <p class="field__error" id="fb-comment-error" hidden></p>
+        </div>
+
+        <div class="field-row">
+          <div class="field">
+            <label class="field__label" for="fb-name">Name <span class="field__opt">(optional)</span></label>
+            <input id="fb-name" name="name" class="input" type="text" autocomplete="name" maxlength="100">
+          </div>
+          <div class="field">
+            <label class="field__label" for="fb-email">Email <span class="field__opt">(optional)</span></label>
+            <input id="fb-email" name="email" class="input" type="email" autocomplete="email" maxlength="200" aria-describedby="fb-email-error">
+            <p class="field__error" id="fb-email-error" hidden></p>
+          </div>
+        </div>
+
+        <p id="fb-error" class="inline-error" role="alert" hidden></p>
+
+        <footer class="modal__footer">
+          <button type="button" class="btn btn--secondary" id="fb-cancel">Cancel</button>
+          <button type="submit" class="btn btn--primary" id="fb-submit">
+            <span class="spinner spinner--sm" hidden></span>
+            <span class="btn__label">Submit feedback</span>
+          </button>
+        </footer>
+      </form>
+
+      <div id="fb-success" class="modal__body modal__success" role="status" hidden>
+        <span class="success-mark" aria-hidden="true">
+          <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12 5 5 9-10"/></svg>
+        </span>
+        <h3 class="modal__success-title">Thank you for your feedback</h3>
+        <p class="field__hint">We read every response and use it to improve Contract Review.</p>
+        <button type="button" class="btn btn--primary" id="fb-done">Done</button>
+      </div>
+    </div>
+  </dialog>
+
+  <!-- Chat history (read from Supabase chat_messages) -->
+  <dialog id="history-dialog" class="modal modal--wide" aria-labelledby="hist-title">
+    <div class="modal__panel">
+      <header class="modal__header">
+        <div class="modal__heading">
+          <button type="button" class="tool-btn" id="hist-back" aria-label="Back to all chats" title="Back" hidden>
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 6-6 6 6 6"/></svg>
+          </button>
+          <h2 id="hist-title" class="modal__title">Chat history</h2>
+        </div>
+        <button type="button" class="tool-btn" id="hist-close" aria-label="Close chat history" title="Close">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12"/><path d="M18 6 6 18"/></svg>
+        </button>
+      </header>
+      <div class="hist-body" id="hist-body" aria-live="polite">
+        <div class="hist-state" id="hist-loading" hidden><span class="spinner"></span><span>Loading chat history…</span></div>
+        <div class="hist-state" id="hist-empty" hidden>
+          <h3 class="chat-empty__title">No chat history yet</h3>
+          <p class="chat-empty__text">Questions you ask about a contract are saved here.</p>
+        </div>
+        <div class="hist-state" id="hist-error" hidden>
+          <p class="inline-error" id="hist-error-text" role="alert"></p>
+          <button type="button" class="btn btn--secondary" id="hist-retry">Try again</button>
+        </div>
+        <ul class="hist-list" id="hist-list" hidden></ul>
+        <div class="messages hist-convo" id="hist-convo" hidden></div>
+      </div>
+    </div>
+  </dialog>
+
   <script src="config.js"></script>
+  <script src="supabase.js"></script>
   <script src="app.js"></script>
+  <script src="history.js"></script>
+  <script src="feedback.js"></script>
 </body>
 </html>

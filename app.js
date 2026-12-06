@@ -129,6 +129,7 @@
     toolbar.hidden = false;
     docHeader.hidden = false;
     clearBtn.hidden = false;
+    loadPriorHistory(contractName());
     fileName.textContent = file.name;
     fileName.title = file.name;
     fileMeta.textContent = "PDF · " + formatSize(file.size);
@@ -234,13 +235,15 @@
   );
   dropzone.addEventListener("drop", (e) => loadFile(e.dataTransfer.files[0]));
 
-  function addMessage(text, who) {
+  // `container` defaults to the live chat; the history views pass their own.
+  function addMessage(text, who, container) {
     const el = document.createElement("div");
     el.className = "msg " + who;
     el.textContent = text;
-    chatEmpty.hidden = true;
-    messages.appendChild(el);
-    messages.scrollTop = messages.scrollHeight;
+    if (!container) chatEmpty.hidden = true;
+    const target = container || messages;
+    target.appendChild(el);
+    target.scrollTop = target.scrollHeight;
     return el;
   }
 
@@ -249,7 +252,7 @@
 
   // Assistant reply: answer, then sources and reasoning as separate blocks.
   // Text is always inserted with textContent (never innerHTML).
-  function addAssistantReply(data) {
+  function addAssistantReply(data, container) {
     const el = document.createElement("div");
     el.className = "msg bot reply";
 
@@ -324,9 +327,79 @@
       el.appendChild(block);
     }
 
-    messages.appendChild(el);
-    messages.scrollTop = messages.scrollHeight;
+    const target = container || messages;
+    target.appendChild(el);
+    target.scrollTop = target.scrollHeight;
   }
+
+  // ---------- Supabase: contract name, saving, prior history ----------
+  // Contract name = uploaded file name without extension, trimmed.
+  function contractName() {
+    const name = currentFile ? currentFile.name.replace(/\.[^./\\]+$/, "").trim() : "";
+    return name || "Untitled contract";
+  }
+
+  // Fire-and-forget: never awaited by the chat, never shown to the user.
+  function saveChat(name, question, data) {
+    try {
+      Promise.resolve(
+        window.SB.insert("chat_messages", {
+          contract_name: name,
+          question: question,
+          response: data.response,
+          citation: data.citation.length ? data.citation : null,
+          reasoning: data.reasoning || null,
+        }, "save")
+      ).catch((err) => console.warn("Chat history not saved:", err));
+    } catch (err) {
+      console.warn("Chat history not saved:", err);
+    }
+  }
+
+  // Render rows from `chat_messages` as live-looking question/answer pairs.
+  function renderRows(rows, container) {
+    rows.forEach((r) => {
+      addMessage(r.question, "user", container);
+      addAssistantReply(
+        { response: r.response, citation: r.citation || [], reasoning: r.reasoning || "" },
+        container
+      );
+    });
+  }
+
+  let historyBlock = null; // holds prior messages at the top of the live chat
+  let historyFor = null; // contract name whose history is already in the chat
+
+  // When a contract is opened, bring back its earlier conversation.
+  async function loadPriorHistory(name) {
+    if (name === historyFor) return; // this session's messages are already shown
+    historyFor = name;
+    if (historyBlock) historyBlock.remove();
+    const block = (historyBlock = document.createElement("div"));
+    block.className = "history-block";
+    messages.insertBefore(block, chatEmpty.nextSibling);
+    try {
+      const rows = await window.SB.select(
+        "chat_messages",
+        "select=question,response,citation,reasoning,created_at&contract_name=eq." +
+          encodeURIComponent(name) + "&order=created_at.desc&limit=200",
+        "history"
+      );
+      if (block !== historyBlock || !rows.length) return block.remove();
+      chatEmpty.hidden = true;
+      rows.reverse();
+      addMessage("Earlier conversation about this contract", "notice", block);
+      renderRows(rows, block);
+      addMessage("New session", "notice", block);
+      messages.scrollTop = messages.scrollHeight;
+    } catch (err) {
+      console.warn("Could not load prior chat history:", err);
+      if (block === historyBlock) block.remove();
+      historyFor = null; // allow a retry on the next upload
+    }
+  }
+
+  window.ContractChat = { addMessage, addAssistantReply, renderRows, contractName };
 
   // Validate / normalise the webhook JSON to { response, citation[], reasoning }.
   function normalise(payload) {
@@ -378,10 +451,12 @@
     messages.appendChild(typing);
     messages.scrollTop = messages.scrollHeight;
 
+    const name = contractName(); // the contract this question belongs to
     try {
       const data = await askWebhook(text);
       typing.remove();
       addAssistantReply(data);
+      saveChat(name, text, data); // after display; failures are silent
     } catch (err) {
       typing.remove();
       const failed = err instanceof TypeError

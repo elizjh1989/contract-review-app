@@ -22,12 +22,18 @@ Answers come from an n8n agentic RAG workflow and show the contract clauses they
    window.APP_CONFIG = {
      INGEST_WEBHOOK_URL: "https://your-instance.app.n8n.cloud/webhook/your-ingest-id",
      CHAT_WEBHOOK_URL: "https://your-instance.app.n8n.cloud/webhook/your-chat-id",
+     SUPABASE_URL: "https://your-project-ref.supabase.co",
+     SUPABASE_ANON_KEY: "your-anon-or-publishable-key", // anon key only, never service_role
    };
    ```
 
    `config.js` is listed in `.gitignore`, so your URLs are never committed. Use the production URLs (`/webhook/`) with the workflow published, or the test URLs (`/webhook-test/`) after clicking **Execute workflow** in n8n for each request.
 3. Open `index.html` in a browser (Chrome or Edge recommended for the built-in PDF viewer).
 4. Upload a contract PDF, wait for "Contract indexed", then ask a question.
+
+## Supabase (feedback and chat history)
+
+Tables `feedback` (insert-only for anon) and `chat_messages` (insert + select for anon) with RLS enabled. Each question/answer is saved silently after it is shown; the **Chat history** button in the rail lists saved contracts (grouped by name, newest first) and reopens their conversations, and a contract's earlier messages are restored when you upload a file with the same name. The history list reads the latest 1,000 rows, so counts are capped at that. To test failure paths add `?simulate=feedback`, `?simulate=save` or `?simulate=history` to the page URL.
 
 ## n8n webhook requirements
 
@@ -65,4 +71,7 @@ The interface follows a token-based design system: a deep blue navigation rail, 
 | `index.html` | Page structure |
 | `styles.css` | Design tokens and styling for the three-zone workspace |
 | `app.js` | Upload, indexing, PDF preview, zoom, and webhook chat logic |
+| `supabase.js` | Minimal Supabase REST client (anon key only) |
+| `feedback.js` | Feedback dialog, validation and submit |
+| `history.js` | Chat history panel |
 | `config.example.js` | Template for your private `config.js` |
