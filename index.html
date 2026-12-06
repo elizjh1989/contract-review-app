@@ -4,20 +4,22 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Contract Review</title>
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+  <!-- Only this site, Supabase and n8n cloud may be contacted. If your n8n runs on
+       your own domain, add it to connect-src. -->
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; frame-src blob:; connect-src 'self' https://*.supabase.co https://*.n8n.cloud; object-src 'none'; base-uri 'none'; form-action 'none'">
+  <meta name="referrer" content="no-referrer">
   <link rel="stylesheet" href="styles.css">
 </head>
 <body>
   <div class="app">
     <!-- Zone A: navigation rail (top bar on small screens) -->
-    <nav class="rail" aria-label="Workspace">
+    <header class="rail">
       <span class="rail__brand" aria-hidden="true">
         <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="m9 14 2 2 4-4"/></svg>
       </span>
       <span class="rail__name">Contract Review</span>
       <div class="rail__actions">
-        <label class="rail-btn" for="file-input" id="upload-btn" title="Upload contract" aria-label="Upload contract" tabindex="0">
+        <label class="rail-btn" for="file-input" id="upload-btn" role="button" title="Upload contract" aria-label="Upload contract" tabindex="0">
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 16V4"/><path d="m7 9 5-5 5 5"/><path d="M5 20h14"/></svg>
         </label>
         <button id="clear-btn" class="rail-btn" type="button" title="Remove contract" aria-label="Remove contract" hidden>
@@ -31,7 +33,7 @@
         </button>
       </div>
       <input id="file-input" type="file" accept="application/pdf,.pdf" hidden>
-    </nav>
+    </header>
 
     <main class="workspace" data-view="document">
       <div class="switcher" role="group" aria-label="Switch view">
@@ -46,7 +48,7 @@
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/></svg>
           </span>
           <div class="doc-header__text">
-            <h1 id="file-name" class="doc-header__name"></h1>
+            <h2 id="file-name" class="doc-header__name"></h2>
             <p id="file-meta" class="doc-header__meta"></p>
           </div>
           <span id="doc-status" class="badge" role="status"></span>
@@ -75,20 +77,20 @@
           <div id="front-door" class="front-door">
             <div class="front-door__inner">
               <svg class="hero-art" viewBox="0 0 160 120" fill="none" aria-hidden="true">
-                <rect x="30" y="18" width="84" height="98" rx="8" fill="#fff" stroke="#c1c2c3"/>
-                <rect x="44" y="36" width="40" height="6" rx="3" fill="#dadadb"/>
-                <rect x="44" y="50" width="56" height="5" rx="2.5" fill="#f0f0f1"/>
-                <rect x="44" y="62" width="56" height="5" rx="2.5" fill="#f0f0f1"/>
-                <rect x="44" y="74" width="34" height="5" rx="2.5" fill="#f0f0f1"/>
-                <rect x="44" y="86" width="48" height="5" rx="2.5" fill="#fff4f0" stroke="#ff4405" stroke-opacity=".5"/>
-                <circle cx="112" cy="92" r="22" fill="#115acb"/>
-                <path d="M112 102V83" stroke="#fff" stroke-width="3" stroke-linecap="round"/>
-                <path d="m103 91 9-9 9 9" stroke="#fff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+                <rect class="art-paper" x="30" y="18" width="84" height="98" rx="8"/>
+                <rect class="art-line-strong" x="44" y="36" width="40" height="6" rx="3"/>
+                <rect class="art-line" x="44" y="50" width="56" height="5" rx="2.5"/>
+                <rect class="art-line" x="44" y="62" width="56" height="5" rx="2.5"/>
+                <rect class="art-line" x="44" y="74" width="34" height="5" rx="2.5"/>
+                <rect class="art-cite" x="44" y="86" width="48" height="5" rx="2.5"/>
+                <circle class="art-badge" cx="112" cy="92" r="22"/>
+                <path class="art-arrow" d="M112 102V83"/>
+                <path class="art-arrow" d="m103 91 9-9 9 9"/>
               </svg>
-              <h2 class="front-door__title">Ask questions about a contract and see exactly where the answer comes from</h2>
+              <h1 class="front-door__title">Ask questions about a contract and see exactly where the answer comes from</h1>
               <p class="front-door__lead">Upload a PDF, wait for it to be indexed, then chat. Answers include the contract clauses they rely on.</p>
 
-              <label id="dropzone" class="dropzone" for="file-input" tabindex="0">
+              <label id="dropzone" class="dropzone" for="file-input" role="button" tabindex="0" aria-describedby="dz-sub">
                 <span class="dz-title" id="dz-title">Drag a PDF here</span>
                 <span class="dz-sub" id="dz-sub">or browse your files</span>
                 <span class="btn btn--primary dz-btn">
@@ -134,7 +136,7 @@
           <span id="ai-status" class="badge" role="status"></span>
         </header>
 
-        <div id="messages" class="messages" role="log" aria-live="polite">
+        <div id="messages" class="messages" role="log">
           <div id="chat-empty" class="chat-empty">
             <h3 class="chat-empty__title">Ask about this contract</h3>
             <p class="chat-empty__text">Upload a contract to get started. Once it is indexed, ask a question or pick a suggestion.</p>
@@ -142,18 +144,18 @@
         </div>
 
         <div class="composer-wrap">
-          <div id="suggestions" class="suggestions" aria-label="Suggested questions">
-            <button type="button" class="suggestion">Summarize the key obligations</button>
-            <button type="button" class="suggestion">What are the payment terms?</button>
-            <button type="button" class="suggestion">How can this be terminated?</button>
+          <div id="suggestions" class="suggestions" role="group" aria-label="Suggested questions">
+            <button type="button" class="suggestion" disabled>Summarize the key obligations</button>
+            <button type="button" class="suggestion" disabled>What are the payment terms?</button>
+            <button type="button" class="suggestion" disabled>How can this be terminated?</button>
           </div>
           <form id="chat-form" class="composer" autocomplete="off">
-            <textarea id="chat-input" rows="1" placeholder="Upload a contract to start chatting" aria-label="Message"></textarea>
-            <button type="submit" class="send-btn" aria-label="Send message" title="Send">
+            <textarea id="chat-input" name="message" rows="1" maxlength="4000" placeholder="Upload a contract to start chatting" aria-label="Message" aria-describedby="composer-hint" disabled></textarea>
+            <button type="submit" class="send-btn" aria-label="Send message" title="Send" disabled>
               <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5"/><path d="m5 12 7-7 7 7"/></svg>
             </button>
           </form>
-          <p class="composer-hint">Enter to send · Shift+Enter for a new line. AI-generated answers: verify against the source.</p>
+          <p class="composer-hint" id="composer-hint">Enter to send · Shift+Enter for a new line. AI-generated answers: verify against the source.</p>
         </div>
       </section>
     </main>
@@ -172,9 +174,9 @@
       <form id="fb-form" class="modal__body" novalidate>
         <p class="field__hint">Tell us how Contract Review is working for you. Fields marked * are required.</p>
 
-        <fieldset class="field" id="fb-rating-field">
+        <fieldset class="field" id="fb-rating-field" aria-describedby="fb-rating-error">
           <legend class="field__label">Rating <span aria-hidden="true">*</span></legend>
-          <div class="rating" role="radiogroup" aria-label="Rating from 1 to 5" aria-describedby="fb-rating-error">
+          <div class="rating">
             <label class="rating__opt"><input type="radio" name="rating" value="1"><span>1</span></label>
             <label class="rating__opt"><input type="radio" name="rating" value="2"><span>2</span></label>
             <label class="rating__opt"><input type="radio" name="rating" value="3"><span>3</span></label>
@@ -182,13 +184,13 @@
             <label class="rating__opt"><input type="radio" name="rating" value="5"><span>5</span></label>
           </div>
           <div class="rating__scale" aria-hidden="true"><span>Poor</span><span>Excellent</span></div>
-          <p class="field__error" id="fb-rating-error" hidden></p>
+          <p class="field__error" id="fb-rating-error" role="alert" hidden></p>
         </fieldset>
 
         <div class="field">
           <label class="field__label" for="fb-comment">Feedback <span aria-hidden="true">*</span></label>
           <textarea id="fb-comment" name="comment" class="input" rows="4" maxlength="2000" placeholder="What worked well, and what could be better?" aria-describedby="fb-comment-error" required></textarea>
-          <p class="field__error" id="fb-comment-error" hidden></p>
+          <p class="field__error" id="fb-comment-error" role="alert" hidden></p>
         </div>
 
         <div class="field-row">
@@ -199,7 +201,7 @@
           <div class="field">
             <label class="field__label" for="fb-email">Email <span class="field__opt">(optional)</span></label>
             <input id="fb-email" name="email" class="input" type="email" autocomplete="email" maxlength="200" aria-describedby="fb-email-error">
-            <p class="field__error" id="fb-email-error" hidden></p>
+            <p class="field__error" id="fb-email-error" role="alert" hidden></p>
           </div>
         </div>
 
@@ -208,7 +210,7 @@
         <footer class="modal__footer">
           <button type="button" class="btn btn--secondary" id="fb-cancel">Cancel</button>
           <button type="submit" class="btn btn--primary" id="fb-submit">
-            <span class="spinner spinner--sm" hidden></span>
+            <span class="spinner spinner--sm" aria-hidden="true" hidden></span>
             <span class="btn__label">Submit feedback</span>
           </button>
         </footer>
@@ -218,7 +220,7 @@
         <span class="success-mark" aria-hidden="true">
           <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12 5 5 9-10"/></svg>
         </span>
-        <h3 class="modal__success-title">Thank you for your feedback</h3>
+        <h3 class="modal__success-title" id="fb-success-title" tabindex="-1">Thank you for your feedback</h3>
         <p class="field__hint">We read every response and use it to improve Contract Review.</p>
         <button type="button" class="btn btn--primary" id="fb-done">Done</button>
       </div>
@@ -255,10 +257,10 @@
     </div>
   </dialog>
 
-  <script src="config.js"></script>
-  <script src="supabase.js"></script>
-  <script src="app.js"></script>
-  <script src="history.js"></script>
-  <script src="feedback.js"></script>
+  <script src="config.js" defer></script>
+  <script src="supabase.js" defer></script>
+  <script src="app.js" defer></script>
+  <script src="history.js" defer></script>
+  <script src="feedback.js" defer></script>
 </body>
 </html>
