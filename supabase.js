@@ -82,6 +82,13 @@
     async insert(table, row) {
       await request(table, { method: "POST", headers: { Prefer: "return=minimal" }, body: JSON.stringify(row) });
     },
+    // Exact number of rows the signed-in visitor can see, read from the Content-Range header.
+    async count(table) {
+      const res = await request(table + "?select=question&limit=1", { method: "GET", headers: { Prefer: "count=exact" } });
+      const m = /\/(\d+)$/.exec(res.headers.get("content-range") || "");
+      if (!m) throw new Error("Could not read the row count.");
+      return Number(m[1]);
+    },
     // GET with a PostgREST query string, e.g. "select=a,b&order=created_at.desc&limit=10".
     async select(table, query) {
       const res = await request(table + "?" + query, { method: "GET" });

@@ -133,6 +133,10 @@
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l1.8 4.7L18.5 9.5l-4.7 1.8L12 16l-1.8-4.7L5.5 9.5l4.7-1.8z"/></svg>
           </span>
           <h2 class="ai-header__title">Assistant</h2>
+          <button id="download-btn" class="tool-text-btn" type="button" aria-haspopup="dialog">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v12"/><path d="m7 11 5 5 5-5"/><path d="M5 20h14"/></svg>
+            Download Responses
+          </button>
           <span id="ai-status" class="badge" role="status"></span>
         </header>
 
@@ -257,10 +261,36 @@
     </div>
   </dialog>
 
+  <!-- Download responses (read from Supabase chat_messages) -->
+  <dialog id="download-dialog" class="modal" aria-labelledby="dl-title">
+    <div class="modal__panel">
+      <header class="modal__header">
+        <h2 id="dl-title" class="modal__title">Download responses</h2>
+        <button type="button" class="tool-btn modal__close" id="dl-close" aria-label="Close download" title="Close">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12"/><path d="M18 6 6 18"/></svg>
+        </button>
+      </header>
+      <div class="modal__body" aria-live="polite">
+        <p id="dl-status" class="field__hint">Checking saved responses…</p>
+        <p id="dl-error" class="inline-error" role="alert" hidden></p>
+        <div id="dl-presets" class="dl-presets" role="group" aria-label="How many recent responses to download" hidden>
+          <button type="button" class="btn btn--secondary" data-n="5">Last 5</button>
+          <button type="button" class="btn btn--secondary" data-n="10">Last 10</button>
+          <button type="button" class="btn btn--secondary" data-n="20">Last 20</button>
+          <button type="button" class="btn btn--secondary" data-n="all">All</button>
+        </div>
+        <footer class="modal__footer">
+          <button type="button" class="btn btn--secondary" id="dl-cancel">Cancel</button>
+        </footer>
+      </div>
+    </div>
+  </dialog>
+
   <script src="config.js" defer></script>
   <script src="supabase.js" defer></script>
   <script src="app.js" defer></script>
   <script src="history.js" defer></script>
   <script src="feedback.js" defer></script>
+  <script src="download.js" defer></script>
 </body>
 </html>
