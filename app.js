@@ -38,6 +38,9 @@
   const workspace = document.querySelector(".workspace");
 
   const sendBtn = form.querySelector("button[type=submit]");
+  const agentSelect = $("agent-select");
+  const agentNote = $("agent-note");
+  const AGENT_LABELS = { n8n: "n8n Agent", foundry: "Foundry Agent" };
 
   let objectUrl = null;
   let currentFile = null;
@@ -48,6 +51,10 @@
   let asked = false; // presentation only: suggestions disappear after the first question
   let zoom = 1;
   let docId = ""; // fingerprint of the current PDF, sent with every webhook call
+  let ingestStarted = false; // n8n only indexes a contract when n8n is in use
+
+  const usingFoundry = () => agentSelect.value === "foundry";
+  const canAsk = () => (usingFoundry() ? window.Foundry.configured : ready);
 
   function setBadge(el, label, kind) {
     el.textContent = label;
@@ -56,7 +63,12 @@
 
   // Status badges mirror the real upload / indexing / chat state.
   function refreshStatus() {
-    if (!currentFile) {
+    if (usingFoundry()) {
+      setBadge(docStatus, currentFile && ready ? "Indexed" : "", "success");
+      if (!window.Foundry.configured) setBadge(aiStatus, "Not set up", "danger");
+      else if (busy) setBadge(aiStatus, "Thinking…", "info");
+      else setBadge(aiStatus, "Ready", "success");
+    } else if (!currentFile) {
       setBadge(docStatus, "", "");
       setBadge(aiStatus, "Upload a contract first", "");
     } else if (ingestFailed) {
@@ -73,12 +85,15 @@
   }
 
   function updateChatState() {
-    const enabled = ready && !busy;
-    input.disabled = !ready;
+    const usable = canAsk();
+    const enabled = usable && !busy;
+    input.disabled = !usable;
     sendBtn.disabled = !enabled;
-    suggestions.hidden = !ready || asked; // only offered once a contract is indexed
+    agentSelect.disabled = busy;
+    agentNote.hidden = !usingFoundry();
+    suggestions.hidden = !usable || asked || !currentFile; // only offered once a contract is indexed
     suggestions.querySelectorAll("button").forEach((b) => (b.disabled = !enabled));
-    input.placeholder = ready
+    input.placeholder = usable
       ? "Ask a question about the contract…"
       : "Upload a contract to start chatting";
     refreshStatus();
@@ -106,6 +121,7 @@
     viewer.style.width = 100 / zoom + "%";
     viewer.style.height = 100 / zoom + "%";
     viewer.style.transform = "scale(" + zoom + ")";
+    window.PdfView.setZoom(zoom);
     zoomLabel.textContent = Math.round(zoom * 100) + "%";
     zoomOut.disabled = zoom <= ZOOM_MIN;
     zoomIn.disabled = zoom >= ZOOM_MAX;
@@ -142,7 +158,6 @@
     if (objectUrl) URL.revokeObjectURL(objectUrl);
     objectUrl = URL.createObjectURL(file);
     currentFile = file;
-    viewer.src = objectUrl;
     frame.hidden = false;
     frontDoor.hidden = true;
     toolbar.hidden = false;
@@ -155,7 +170,16 @@
     openTab.href = objectUrl;
     uploadBtn.title = uploadBtn.ariaLabel = "Replace contract";
     setZoom(1);
-    ingest(file);
+    // Forget the previous contract's n8n index, whichever agent is selected.
+    ingestId++;
+    ingestStarted = false;
+    ready = false;
+    ingestFailed = false;
+    docId = "";
+    window.PdfView.load(file, objectUrl);
+    document.dispatchEvent(new CustomEvent("contract:loaded", { detail: { name: file.name } }));
+    if (usingFoundry()) updateChatState();
+    else ingest(file);
   }
 
   // Content hash of the PDF: the same contract always gets the same id, and
@@ -177,6 +201,7 @@
   // Send the PDF once to the ingestion webhook (binary form-data, field "data").
   async function ingest(file) {
     const id = ++ingestId;
+    ingestStarted = true;
     ready = false;
     ingestFailed = false;
     updateChatState();
@@ -212,7 +237,7 @@
     } finally {
       if (id === ingestId) {
         updateChatState();
-        if (ready) input.focus();
+        if (ready && !usingFoundry()) input.focus();
       }
     }
   }
@@ -224,10 +249,12 @@
     docId = "";
     resetChat();
     ingestId++; // discard any ingestion still in flight
+    ingestStarted = false;
     ready = false;
     ingestFailed = false;
     updateChatState();
-    viewer.removeAttribute("src");
+    window.PdfView.clear();
+    document.dispatchEvent(new CustomEvent("contract:cleared"));
     frame.hidden = true;
     frontDoor.hidden = false;
     toolbar.hidden = true;
@@ -306,6 +333,11 @@
       '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l1.8 4.7L18.5 9.5l-4.7 1.8L12 16l-1.8-4.7L5.5 9.5l4.7-1.8z"/></svg>';
     el.appendChild(mark);
 
+    const agent = document.createElement("div");
+    agent.className = "reply-label";
+    agent.textContent = AGENT_LABELS[data.agent] || AGENT_LABELS.n8n;
+    el.appendChild(agent);
+
     const answer = document.createElement("div");
     answer.className = "reply-answer";
     answer.textContent = data.response;
@@ -370,6 +402,13 @@
       el.appendChild(block);
     }
 
+    if (data.trace) {
+      const block = document.createElement("div");
+      block.className = "reply-block";
+      block.appendChild(window.Foundry.traceElement(data.trace));
+      el.appendChild(block);
+    }
+
     const target = container || messages;
     target.appendChild(el);
     target.scrollTop = target.scrollHeight;
@@ -392,6 +431,7 @@
           response: data.response,
           citation: data.citation.length ? data.citation : null,
           reasoning: data.reasoning || null,
+          agent: data.agent,
         })
       ).catch((err) => console.warn("Chat history not saved:", err));
     } catch (err) {
@@ -409,6 +449,7 @@
           response: r.response,
           citation: Array.isArray(r.citation) ? r.citation.filter((c) => typeof c === "string") : [],
           reasoning: typeof r.reasoning === "string" ? r.reasoning : "",
+          agent: r.agent,
         },
         container
       );
@@ -429,7 +470,7 @@
     try {
       const rows = await window.SB.select(
         "chat_messages",
-        "select=question,response,citation,reasoning,created_at&contract_name=eq." +
+        "select=question,response,citation,reasoning,agent,created_at&contract_name=eq." +
           encodeURIComponent(name) + "&order=created_at.desc&limit=200"
       );
       if (block !== historyBlock || !Array.isArray(rows) || !rows.length) return block.remove();
@@ -484,11 +525,12 @@
     return normalise(payload);
   }
 
-  async function send(text, isRetry) {
-    if (busy || !ready) return;
+  async function send(text, retryAgent) {
+    const agent = retryAgent || agentSelect.value; // a retry reuses the same agent
+    if (busy || !(agent === "foundry" ? window.Foundry.configured : ready)) return;
     busy = true;
     updateChatState();
-    if (!isRetry) addMessage(text, "user");
+    if (!retryAgent) addMessage(text, "user");
     asked = true;
     suggestions.hidden = true;
 
@@ -502,13 +544,16 @@
 
     const name = contractName(); // the contract this question belongs to
     try {
-      const data = await askWebhook(text);
+      const data = agent === "foundry" ? await window.Foundry.ask(text, !!currentFile) : await askWebhook(text);
+      data.agent = agent;
       typing.remove();
       addAssistantReply(data);
       saveChat(name, text, data); // after display; failures are silent
     } catch (err) {
       typing.remove();
-      const failed = isTimeout(err)
+      const failed = agent === "foundry"
+        ? err.message
+        : isTimeout(err)
         ? "The assistant took too long to answer. Please try again."
         : err instanceof TypeError
         ? "Couldn't reach the webhook. Check your connection and that the n8n workflow is listening, then try again."
@@ -521,20 +566,21 @@
       retry.addEventListener("click", () => {
         if (busy) return;
         errEl.remove();
-        send(text, true); // same message, same request path
+        send(text, agent); // same message, same agent
       });
       errEl.append(document.createElement("br"), retry);
+      if (err.trace) errEl.append(window.Foundry.traceElement(err.trace));
     } finally {
       busy = false;
       updateChatState();
-      if (ready) input.focus();
+      if (canAsk()) input.focus();
     }
   }
 
   form.addEventListener("submit", (e) => {
     e.preventDefault();
     const text = input.value.trim();
-    if (!text || !ready) return;
+    if (!text || busy || !canAsk()) return;
     input.value = "";
     autosize();
     send(text);
@@ -552,6 +598,12 @@
   suggestions.addEventListener("click", (e) => {
     const btn = e.target.closest(".suggestion");
     if (btn) send(btn.textContent);
+  });
+
+  agentSelect.addEventListener("change", () => {
+    // Index for n8n only now that it is needed.
+    if (!usingFoundry() && currentFile && !ingestStarted) ingest(currentFile);
+    else updateChatState();
   });
 
   updateChatState(); // chat starts disabled until a contract is indexed

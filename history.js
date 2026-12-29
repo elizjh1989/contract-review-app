@@ -90,7 +90,7 @@
       // Latest 200 rows, then shown oldest-first.
       const rows = await window.SB.select(
         "chat_messages",
-        "select=question,response,citation,reasoning,created_at&contract_name=eq." +
+        "select=question,response,citation,reasoning,agent,created_at&contract_name=eq." +
           encodeURIComponent(name) + "&order=created_at.desc&limit=200");
       if (my !== token) return;
       if (!Array.isArray(rows) || !rows.length) return show("empty");

@@ -10,3 +10,6 @@ desktop.ini
 .vscode/
 .idea/
 .claude/
+
+# Foundry key and endpoint (private)
+foundry-config.js

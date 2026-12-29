@@ -6,9 +6,10 @@
   <title>Contract Review</title>
   <!-- Only this site, Supabase and n8n cloud may be contacted. If your n8n runs on
        your own domain, add it to connect-src. -->
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; frame-src blob:; connect-src 'self' https://*.supabase.co https://*.n8n.cloud; object-src 'none'; base-uri 'none'; form-action 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://cdnjs.cloudflare.com; worker-src blob: https://cdnjs.cloudflare.com; style-src 'self'; img-src 'self' data: blob:; frame-src blob:; connect-src 'self' https://cdnjs.cloudflare.com https://*.supabase.co https://*.n8n.cloud https://*.services.ai.azure.com; object-src 'none'; base-uri 'none'; form-action 'none'">
   <meta name="referrer" content="no-referrer">
   <link rel="stylesheet" href="styles.css">
+  <link rel="stylesheet" href="analysis.css?v=2">
 </head>
 <body>
   <div class="app">
@@ -66,6 +67,23 @@
             <button id="zoom-reset" class="tool-text-btn" type="button" title="Reset zoom to 100%">Reset</button>
           </div>
           <span class="tool-sep" aria-hidden="true"></span>
+          <div class="tool-group">
+            <button id="page-prev" class="tool-btn" type="button" aria-label="Previous page" title="Previous page">‹</button>
+            <form id="page-form" class="page-form" novalidate>
+              <label for="page-input">Pg No.</label>
+              <input id="page-input" class="input" type="number" min="1" inputmode="numeric">
+              <span id="page-total"></span>
+              <button type="submit" class="tool-text-btn">Go</button>
+            </form>
+            <button id="page-next" class="tool-btn" type="button" aria-label="Next page" title="Next page">›</button>
+          </div>
+          <button id="search-toggle" class="tool-btn" type="button" aria-label="Search text" title="Search text">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></svg>
+          </button>
+          <form id="search-box" class="search-box" hidden>
+            <input id="search-input" class="input" type="search" aria-label="Search in document" placeholder="Search, then Enter">
+            <span id="search-status" class="muted" role="status"></span>
+          </form>
           <a id="open-tab" class="tool-text-btn" href="#" target="_blank" rel="noopener">
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 4h6v6"/><path d="M20 4 10 14"/><path d="M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/></svg>
             Open in new tab
@@ -120,8 +138,10 @@
 
           <!-- Reading canvas -->
           <div id="pdf-frame" class="pdf-frame" hidden>
-            <div class="pdf-loading" aria-hidden="true"><span class="spinner"></span></div>
-            <iframe id="pdf-viewer" title="Contract preview"></iframe>
+            <div class="pdf-loading" id="pdf-loading" aria-hidden="true" hidden><span class="spinner"></span></div>
+            <div id="pdf-pages" class="pdf-pages" tabindex="0" aria-label="Contract pages"></div>
+            <iframe id="pdf-viewer" title="Contract preview" hidden></iframe>
+            <p id="pdf-note" class="pdf-note" hidden></p>
           </div>
         </div>
       </section>
@@ -140,6 +160,14 @@
           <span id="ai-status" class="badge" role="status"></span>
         </header>
 
+        <div class="tabs" id="tabs" role="tablist" aria-label="Contract tools" hidden>
+          <button type="button" class="tab" role="tab" id="tab-chat" data-tab="chat" aria-controls="panel-chat" aria-selected="true">Chat</button>
+          <button type="button" class="tab" role="tab" id="tab-terms" data-tab="terms" aria-controls="panel-terms" aria-selected="false" tabindex="-1">Key Legal Terms</button>
+          <button type="button" class="tab" role="tab" id="tab-risks" data-tab="risks" aria-controls="panel-risks" aria-selected="false" tabindex="-1">Risk Analysis</button>
+          <span id="sample-label" class="sample-label" hidden>Sample analysis</span>
+        </div>
+
+        <div class="tab-panel" id="panel-chat" role="tabpanel" aria-labelledby="tab-chat">
         <div id="messages" class="messages" role="log">
           <div id="chat-empty" class="chat-empty">
             <h3 class="chat-empty__title">Ask about this contract</h3>
@@ -153,6 +181,14 @@
             <button type="button" class="suggestion" disabled>What are the payment terms?</button>
             <button type="button" class="suggestion" disabled>How can this be terminated?</button>
           </div>
+          <div class="agent-pick">
+            <label for="agent-select">Answer with</label>
+            <select id="agent-select" class="input">
+              <option value="n8n">n8n Agent</option>
+              <option value="foundry">Foundry Agent</option>
+            </select>
+          </div>
+          <p id="agent-note" class="composer-hint agent-note" hidden>Reads the uploaded PDF's text. With no PDF, it answers without contract context.</p>
           <form id="chat-form" class="composer" autocomplete="off">
             <textarea id="chat-input" name="message" rows="1" maxlength="4000" placeholder="Upload a contract to start chatting" aria-label="Message" aria-describedby="composer-hint" disabled></textarea>
             <button type="submit" class="send-btn" aria-label="Send message" title="Send" disabled>
@@ -161,6 +197,10 @@
           </form>
           <p class="composer-hint" id="composer-hint">Enter to send · Shift+Enter for a new line. AI-generated answers: verify against the source.</p>
         </div>
+        </div>
+        <div class="tab-panel analysis" id="panel-terms" role="tabpanel" aria-labelledby="tab-terms" hidden></div>
+        <div class="tab-panel analysis" id="panel-risks" role="tabpanel" aria-labelledby="tab-risks" hidden></div>
+        <aside id="drawer" class="drawer" aria-label="Original AI Reasoning" hidden></aside>
       </section>
     </main>
   </div>
@@ -286,10 +326,18 @@
     </div>
   </dialog>
 
+  <dialog id="wizard" class="modal wizard" aria-labelledby="wizard-title"></dialog>
+  <div id="toast" class="toast" role="status" hidden></div>
+
   <script src="config.js" defer></script>
+  <script src="foundry-config.js" defer></script>
+  <script src="foundry.js?v=2" defer></script>
   <script src="supabase.js" defer></script>
-  <script src="app.js" defer></script>
-  <script src="history.js" defer></script>
+  <script src="analysis-data.js?v=2" defer></script>
+  <script src="pdfview.js?v=4" defer></script>
+  <script src="analysis.js?v=2" defer></script>
+  <script src="app.js?v=3" defer></script>
+  <script src="history.js?v=2" defer></script>
   <script src="feedback.js" defer></script>
   <script src="download.js" defer></script>
 </body>
