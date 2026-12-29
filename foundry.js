@@ -1,12 +1,18 @@
-// Calls the Azure AI Foundry agent straight from the browser.
-// Key and endpoint come from foundry-config.js (not committed).
+// Asks the Azure AI Foundry agent through our server function (netlify/functions/foundry.mjs).
+// The key and endpoint stay on the server.
 (function () {
-  const CONFIG = window.FOUNDRY_CONFIG || {};
-  const KEY = CONFIG.AZURE_API_KEY || "";
-  const ENDPOINT = (CONFIG.AZURE_AGENT_ENDPOINT || "").replace(/\/+$/, "");
-  const API_VERSION = "2025-05-15-preview";
-  const TIMEOUT_MS = 150000;
-  const agentName = (/\/agents\/([^/]+)\//.exec(ENDPOINT) || [])[1] || "unknown agent";
+  const TIMEOUT_MS = 65000; // Netlify stops a function after 60 seconds
+  const CODE_KEY = "foundry-access-code";
+
+  // Asked once per browser tab.
+  function accessCode() {
+    let code = sessionStorage.getItem(CODE_KEY);
+    if (!code) {
+      code = (window.prompt("Enter the access code for the Foundry agent") || "").trim();
+      if (code) sessionStorage.setItem(CODE_KEY, code);
+    }
+    return code;
+  }
 
   function failure(message, trace) {
     const err = new Error(message);
@@ -17,7 +23,8 @@
   // One agent run. `withContract` adds the uploaded PDF's text to the question.
   async function call(question, withContract) {
     const notSent = (err) => Object.assign(err, { notSent: true });
-    if (!KEY || !ENDPOINT) throw notSent(new Error("Foundry isn't set up. Add your key and endpoint to foundry-config.js."));
+    const code = accessCode();
+    if (!code) throw notSent(new Error("An access code is needed to use the Foundry agent."));
     let content = question;
     let sent = "none sent";
     if (withContract) {
@@ -29,11 +36,10 @@
     const started = performance.now();
     let res;
     try {
-      // No model or instructions: the endpoint already runs the agent with its own.
-      res = await fetch(ENDPOINT + "/responses?api-version=" + API_VERSION, {
+      res = await fetch("/api/foundry", {
         method: "POST",
-        headers: { "Content-Type": "application/json", "api-key": KEY },
-        body: JSON.stringify({ input: [{ role: "user", content }] }),
+        headers: { "Content-Type": "application/json", "x-access-code": code },
+        body: JSON.stringify({ content }),
         signal: AbortSignal.timeout(TIMEOUT_MS),
       });
     } catch (err) {
@@ -43,12 +49,15 @@
     }
     const body = await res.json().catch(() => null);
     const trace = {
-      "Agent": agentName,
       "HTTP status": String(res.status),
       "Latency": ((performance.now() - started) / 1000).toFixed(1) + " s",
       "Contract text": sent,
     };
-    if (!res.ok) throw failure("Couldn't reach the Foundry agent. Foundry returned HTTP " + res.status + ".", trace);
+    if (res.status === 401) sessionStorage.removeItem(CODE_KEY);
+    if (!res.ok) {
+      const reason = body && typeof body.error === "string" ? " " + body.error : "";
+      throw failure("Couldn't reach the Foundry agent (HTTP " + res.status + ")." + reason, trace);
+    }
 
     const output = Array.isArray(body && body.output) ? body.output : [];
     const text = output
@@ -62,7 +71,7 @@
       ? usage.total_tokens + " (" + usage.input_tokens + " in, " + usage.output_tokens + " out)"
       : "not reported";
     trace["Response id"] = (body && body.id) || "not reported";
-    trace["Request id"] = res.headers.get("apim-request-id") || res.headers.get("x-request-id") || "not visible to the browser";
+    trace["Request id"] = res.headers.get("x-request-id") || "not reported";
     if (!text) throw failure("The Foundry agent returned no answer.", trace);
     // Strip file-search citation markers such as 【4:0†source】.
     return { text: text.replace(/【[^】]*】/g, ""), trace, output };
@@ -127,5 +136,5 @@
     return details;
   }
 
-  window.Foundry = { configured: !!(KEY && ENDPOINT), ask, saveDetails, traceElement };
+  window.Foundry = { configured: true, ask, saveDetails, traceElement };
 })();

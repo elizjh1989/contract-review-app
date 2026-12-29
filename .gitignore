@@ -13,3 +13,7 @@ desktop.ini
 
 # Foundry key and endpoint (private)
 foundry-config.js
+
+# Build output
+dist/
+.netlify/

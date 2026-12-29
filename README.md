@@ -62,6 +62,22 @@ The app uses two webhooks, and both must allow cross-origin requests (**Allowed 
 
 If the contract doesn't contain the answer, `response` is "This information is not mentioned in the contract.", `citation` is `[]` and `reasoning` is `""`.
 
+## Foundry agent and Netlify
+
+The "Foundry Agent" option calls `/api/foundry`, a Netlify function (`netlify/functions/foundry.mjs`), so the Azure key stays on the server.
+
+Set these in `.env` locally, and in Netlify's environment variables for the live site:
+
+| Name | Value |
+|---|---|
+| `AZURE_API_KEY` | Your Foundry API key (secret) |
+| `AZURE_AGENT_ENDPOINT` | The agent's endpoint URL |
+| `APP_ACCESS_CODE` | A long code you choose. Visitors must enter it to use the agent (secret) |
+
+To run locally: `node --env-file=.env dev-server.mjs`, then open http://localhost:8888. To test: `node --test test/*.mjs`.
+
+On Netlify, the n8n and Supabase features also need `INGEST_WEBHOOK_URL`, `CHAT_WEBHOOK_URL`, `SUPABASE_URL` and `SUPABASE_ANON_KEY`. These four are visible to anyone who visits the site. An agent reply must finish within 60 seconds.
+
 ## Design
 
 The interface follows a token-based design system: a deep blue navigation rail, a blue brand colour for actions, an orange accent used only for citation markers, Inter type, a 4px spacing grid, and 4/6/8/12px corner radii. The PDF sits in the browser's built-in viewer, so page thumbnails and page-number navigation are not available, and citations are not clickable because the workflow does not return page numbers.
