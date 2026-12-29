@@ -52,6 +52,7 @@
   let zoom = 1;
   let docId = ""; // fingerprint of the current PDF, sent with every webhook call
   let ingestStarted = false; // n8n only indexes a contract when n8n is in use
+  let contractVersion = 0; // bumps when the contract changes, so late answers are not shown
 
   const usingFoundry = () => agentSelect.value === "foundry";
   const canAsk = () => (usingFoundry() ? window.Foundry.configured : ready);
@@ -108,6 +109,13 @@
   function showError(msg) {
     errorEl.textContent = msg;
     errorEl.hidden = !msg;
+    // With a contract open the upload screen is hidden, so say it in the toast too.
+    if (msg && currentFile) {
+      const toast = $("toast");
+      toast.textContent = msg;
+      toast.hidden = false;
+      setTimeout(() => (toast.hidden = true), 6000);
+    }
   }
 
   function formatSize(bytes) {
@@ -155,6 +163,7 @@
     }
     showError("");
     resetChat(); // a new contract starts a fresh conversation
+    contractVersion++;
     if (objectUrl) URL.revokeObjectURL(objectUrl);
     objectUrl = URL.createObjectURL(file);
     currentFile = file;
@@ -249,6 +258,7 @@
     docId = "";
     resetChat();
     ingestId++; // discard any ingestion still in flight
+    contractVersion++;
     ingestStarted = false;
     ready = false;
     ingestFailed = false;
@@ -265,7 +275,11 @@
     fileInput.value = "";
   }
 
-  fileInput.addEventListener("change", () => loadFile(fileInput.files[0]));
+  fileInput.addEventListener("change", () => {
+    const file = fileInput.files[0];
+    fileInput.value = ""; // so choosing the same file again still counts
+    loadFile(file);
+  });
   clearBtn.addEventListener("click", clearFile);
   zoomIn.addEventListener("click", () => setZoom(zoom + ZOOM_STEP));
   zoomOut.addEventListener("click", () => setZoom(zoom - ZOOM_STEP));
@@ -543,14 +557,16 @@
     messages.scrollTop = messages.scrollHeight;
 
     const name = contractName(); // the contract this question belongs to
+    const asking = contractVersion;
     try {
       const data = agent === "foundry" ? await window.Foundry.ask(text, !!currentFile) : await askWebhook(text);
       data.agent = agent;
       typing.remove();
-      addAssistantReply(data);
+      if (asking === contractVersion) addAssistantReply(data); // still the same contract
       saveChat(name, text, data); // after display; failures are silent
     } catch (err) {
       typing.remove();
+      if (asking !== contractVersion) return; // its Retry would ask about the wrong contract
       const failed = agent === "foundry"
         ? err.message
         : isTimeout(err)

@@ -26,7 +26,11 @@
       body: JSON.stringify(body),
       signal: AbortSignal.timeout(TIMEOUT_MS),
     });
-    if (!res.ok) throw new Error("Auth failed (HTTP " + res.status + ")");
+    if (!res.ok) {
+      const err = new Error("Auth failed (HTTP " + res.status + ")");
+      err.status = res.status;
+      throw err;
+    }
     return res.json();
   }
 
@@ -39,7 +43,9 @@
       s = old && old.refresh_token
         ? await authCall("token?grant_type=refresh_token", { refresh_token: old.refresh_token })
         : await authCall("signup", {});
-    } catch (_) {
+    } catch (err) {
+      // A timeout or server hiccup must not replace the user: their history would be lost to them.
+      if (![400, 401, 403].includes(err.status)) throw err;
       s = await authCall("signup", {}); // refresh token no longer valid: start a new anonymous user
     }
     const session = {
@@ -59,6 +65,8 @@
       pending = pending || freshSession(s).finally(() => (pending = null));
       return (await pending).access_token;
     } catch (err) {
+      // Only a refusal means sign-ins are off. Anything else: fail now, try again next time.
+      if (![400, 401, 403, 422].includes(err.status)) throw err;
       console.warn("Anonymous sign-in unavailable, using the anon key:", err);
       anonDisabled = true;
       return KEY;

@@ -21,6 +21,7 @@
   let drawerOpener = null;
   let saving = false; // one save at a time, so a click can't add two rows
   let saveResult = null; // element describing the last save
+  let maybeSaved = false; // the last attempt may have added a row without confirming it
 
   // Tiny DOM helper. Text always goes in through text nodes, never innerHTML.
   function h(tag, props, ...children) {
@@ -162,6 +163,7 @@
   }
   async function save() {
     if (saving) return;
+    if (maybeSaved && !window.confirm("The last attempt may already have saved this contract. Check your contracts table first.\n\nSave anyway? This could add a duplicate row.")) return;
     saving = true;
     saveResult = null;
     const file = fileName;
@@ -169,6 +171,7 @@
     let card;
     try {
       const r = await window.Foundry.saveDetails();
+      maybeSaved = !r.confirmed;
       const fields = [["Contract name", "contract_name"], ["Service provider", "service_provider"], ["Customer", "customer"], ["Start date", "start_date"], ["End date", "end_date"]];
       card = h("div", { class: "summary", role: "status" },
         h("div", { class: "reply-label" }, r.confirmed ? "Agent reports saved" : "Save could not be confirmed"),
@@ -178,13 +181,16 @@
         !r.confirmed && h("p", { class: "muted" }, "Check the table before trying again, to avoid a duplicate row."),
         window.Foundry.traceElement(r.trace));
     } catch (err) {
+      // These statuses mean the request was refused, so nothing ran.
+      maybeSaved = !["400", "401", "403", "404", "429"].includes(err.trace && err.trace["HTTP status"]) && !err.notSent;
       card = h("div", { class: "inline-error", role: "alert" },
         h("p", null, err.message),
+        maybeSaved && h("p", null, "It may already have saved. Check your contracts table before retrying."),
         button("Retry", save),
         err.trace && window.Foundry.traceElement(err.trace));
     }
     saving = false;
-    if (file !== fileName) card = null; // a different contract is open now
+    if (file !== fileName) { card = null; maybeSaved = false; } // a different contract is open now
     saveResult = card;
     if (result) renderTerms();
   }
@@ -439,6 +445,7 @@
     clearTimeout(timer);
     result = null;
     saveResult = null;
+    maybeSaved = false;
     chosen = new Set(allTerms.map((t) => t.id));
     contractType = "NDA";
     playbook = "Standard NDA Playbook";

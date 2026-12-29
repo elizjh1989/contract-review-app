@@ -16,11 +16,12 @@
 
   // One agent run. `withContract` adds the uploaded PDF's text to the question.
   async function call(question, withContract) {
-    if (!KEY || !ENDPOINT) throw new Error("Foundry isn't set up. Add your key and endpoint to foundry-config.js.");
+    const notSent = (err) => Object.assign(err, { notSent: true });
+    if (!KEY || !ENDPOINT) throw notSent(new Error("Foundry isn't set up. Add your key and endpoint to foundry-config.js."));
     let content = question;
     let sent = "none sent";
     if (withContract) {
-      const pdf = await window.PdfView.getText();
+      const pdf = await window.PdfView.getText().catch((err) => { throw notSent(err); });
       content = "CONTRACT TEXT:\n" + pdf.text + "\n\nQUESTION: " + question;
       sent = pdf.pages + " pages, " + pdf.chars.toLocaleString() + " chars";
     }

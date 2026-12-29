@@ -37,6 +37,7 @@
 
   async function open() {
     total = 0;
+    busy = false;
     showError("");
     presets.hidden = true;
     statusEl.textContent = "Checking saved responses…";
